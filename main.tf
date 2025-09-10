@@ -19,3 +19,17 @@ module "ecr" {
   ecr_name     = var.ecr_name
   scan_on_push = var.scan_on_push
 }
+
+module "eks" {
+  source              = "./modules/eks"
+  cluster_name        = var.cluster_name
+  kubernetes_version  = var.kubernetes_version
+  node_group_name     = var.node_group_name
+  instance_types      = var.instance_types
+  desired_size        = var.desired_size
+  min_size            = var.min_size
+  max_size            = var.max_size
+  subnet_ids_private  = module.vpc.private_subnet_ids
+  subnet_ids_public   = module.vpc.public_subnet_ids
+  vpc_id              = module.vpc.vpc_id
+}
