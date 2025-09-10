@@ -1,46 +1,52 @@
-# Lesson 7 — EKS + ECR + Helm (Django з HPA та ConfigMap)
+## Jenkins + Terraform + ECR + Helm + Argo CD (Lesson 8–9)
 
-Terraform піднімає **EKS** і **ECR**; Docker-образ Django пушиться в ECR; **Helm** деплоїть додаток з **Service: LoadBalancer**, **HPA (2–6, CPU>70%)** і **ConfigMap** для env.
+Мета: повний GitOps-конвеєр для Django: збірка Docker-образу → пуш в ECR → оновлення тега в Helm-чарті → Argo CD автоматично синхронізує деплой у EKS.
 
----
+Передумови
 
-## Передумови
-- Terraform ≥ 1.5, AWS CLI, kubectl, Helm, Docker.
-- Налаштований AWS профіль (`aws configure`), регіон за замовчуванням — `us-west-2`.
+ - Terraform ≥ 1.5, Helm, kubectl, AWS CLI, Docker.
 
----
+ - Доступ до AWS з правами на S3/DynamoDB/ECR/EKS.
 
-## Команди
+ - Два репозиторії:
 
-Bootstrap бекенду стейтів (локально), потім — міграція в S3
+     - app-repo (код Django, Dockerfile, Jenkinsfile).
+
+     - helm-repo (чарт charts/django-app, де змінюється values.yaml).
+
+## Швидкий старт
+
+Каталог проєкту: Project/
+
+1) Bootstrap бекенду Terraform (S3 + DynamoDB)
 
 ```bash
-cd lesson-7
-
-# створити S3/DynamoDB локально (backend.tf поки закоментований)
+cd Project
 terraform init
 terraform apply -target=module.s3_backend -auto-approve
-
-# розкоментуйте backend.tf, підставте bucket/key/region/table і перенесіть стейт
+# розкоментуйте backend.tf і підставте свій bucket/key/region/table
 terraform init -migrate-state
 ```
 
-Розгорнути інфраструктуру (VPC, ECR, EKS)
-
+2) Розгорнути інфраструктуру (VPC, ECR, EKS, Jenkins, Argo CD)
 ```bash
 terraform apply -auto-approve
 ```
+Очікувані outputs:
 
-Підключити kubectl до кластера
+ - ecr_repository_url — URI ECR (наприклад, 123456789012.dkr.ecr.us-west-2.amazonaws.com/lesson-8-9-ecr).
 
+ - eks_cluster_name, eks_cluster_endpoint — дані кластера.
+
+ - jenkins_url, jenkins_admin_pass — доступ до Jenkins.
+
+ - argocd_url, argocd_admin_pass — доступ до Argo CD.
+
+3) kubectl доступ та метрики HPA
 ```bash
 aws eks update-kubeconfig --region us-west-2 --name $(terraform output -raw eks_cluster_name)
 kubectl get nodes
-```
-
-Встановити Metrics Server (необхідний для HPA)
-
-```bash
+# metrics-server (для HPA)
 helm repo add metrics-server https://kubernetes-sigs.github.io/metrics-server/
 helm repo update
 helm upgrade --install metrics-server metrics-server/metrics-server \
@@ -48,70 +54,67 @@ helm upgrade --install metrics-server metrics-server/metrics-server \
   --set args="{--kubelet-insecure-tls}"
 ```
 
-Зібрати й запушити образ Django в ECR
+4) Пуш Docker-образу Django в ECR (разово для перевірки)
 
 ```bash
 ECR=$(terraform output -raw ecr_repository_url)
-
-aws ecr get-login-password --region us-west-2 \
-| docker login --username AWS --password-stdin ${ECR%/*}
-
-docker build -t django-app:latest path/to/your/django/
+aws ecr get-login-password --region us-west-2 | \
+  docker login --username AWS --password-stdin ${ECR%/*}
+# у каталозі з Dockerfile вашого Django-проєкту
+docker build -t django-app:latest .
 docker tag django-app:latest $ECR:latest
 docker push $ECR:latest
 ```
-Деплой Helm-чарта
 
-У charts/django-app/values.yaml вкажіть змінні середовища в секції env: (нижче приклад).
+5) Jenkins pipeline (Kaniko → ECR → оновлення Helm)
 
-Деплой із передачою image.repository та image.tag:
+ - Відкрийте Jenkins за jenkins_url, увійдіть адміном (пароль з output).
 
-```bash
-helm upgrade --install django charts/django-app \
-  --set image.repository=$(terraform output -raw ecr_repository_url) \
-  --set image.tag=latest
-```
+- Додайте credentials:
 
-Отримати зовнішню адресу:
+    - SSH key helm-repo-ssh для доступу до helm-repo.
 
+    - (Якщо не IRSA) K8s Secret aws-creds із ключами AWS у namespace Jenkins.
+
+- Розмістіть Jenkinsfile у app-repo (приклад є в цьому проєкті).
+
+- Запустіть job django-build-and-deploy або створіть Pipeline/Multi-branch на ваш Jenkinsfile.
+
+Очікуваний результат:
+
+- Kaniko збирає образ і пушить в ${ECR}:${short_commit}.
+
+- Скрипт оновлює charts/django-app/values.yaml у helm-repo (image.repository, image.tag).
+
+- Коміт пушиться в main helm-repo.
+
+6) Argo CD — автосинхронізація
+
+- Відкрийте Argo CD за argocd_url (пароль з output; або з argocd-initial-admin-secret).
+
+- Має з’явитися django-app у статусі Synced/Healthy.
+
+- Отримайте публічну адресу сервісу:
 ```bash
 kubectl get svc django -w
 ```
 
-Налаштування Helm (мінімум)
-charts/django-app/values.yaml — ключові параметри:
+Змінні та налаштування
 
-```yaml
-image:
-  repository: "<ACCOUNT_ID>.dkr.ecr.us-west-2.amazonaws.com/lesson-7-ecr"
-  tag: "latest"
-  pullPolicy: IfNotPresent
+- Регіон/мережа/імена можна задати у variables.tf або через -var.
 
-service:
-  type: LoadBalancer
-  port: 80
-  targetPort: 8000
+- SSH/HTTPS URL helm-repo встановіть у модулі argocd (main.tf, змінні helm_repo_url, helm_repo_branch).
 
-replicaCount: 2
+- Значення env для Django — у charts/django-app/values.yaml → секція env:; ConfigMap підключено через envFrom.
 
-hpa:
-  enabled: true
-  minReplicas: 2
-  maxReplicas: 6
-  targetCPUUtilizationPercentage: 70
+- HPA: min=2, max=6, targetCPU=70% (налаштовується у values.yaml).
 
-env:
-  DJANGO_SETTINGS_MODULE: "project.settings"
-  DEBUG: "false"
-  ALLOWED_HOSTS: "*"
-  # DATABASE_URL: "postgres://..."
-
-```
-
-ConfigMap генерується з env: і підключається в Deployment через envFrom: configMapRef.
-
-Очищення (щоб не витрачати кошти)
+Завершення (щоб не нараховувалися кошти)
 ```bash
-helm uninstall django || true
+# (опційно) відв’язати застосунок в ArgoCD
+kubectl -n argocd delete application django-app || true
+
+
+# знищити інфраструктуру
 terraform destroy
 ```
