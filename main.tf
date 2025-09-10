@@ -33,3 +33,31 @@ module "eks" {
   subnet_ids_public   = module.vpc.public_subnet_ids
   vpc_id              = module.vpc.vpc_id
 }
+
+# Jenkins (helm) — після EKS
+module "jenkins" {
+  source            = "./modules/jenkins"
+  kubeconfig_path   = var.kubeconfig_path
+  namespace         = var.jenkins_namespace
+  release_name      = var.jenkins_release
+  chart             = var.jenkins_chart
+  chart_version     = var.jenkins_chart_ver
+  ecr_repo_url      = module.ecr.repository_url
+}
+
+# Argo CD (helm) та Argo Applications
+module "argocd" {
+  source               = "./modules/argo_cd"
+  kubeconfig_path      = var.kubeconfig_path
+  namespace            = var.argocd_namespace
+  release_name         = var.argocd_release
+  chart                = var.argocd_chart
+  chart_version        = var.argocd_chart_ver
+
+  app_name             = "django-app"
+  app_namespace        = "default"
+  helm_repo_url        = "git@github.com:org/helm-repo.git"   # <-- заміни
+  helm_repo_branch     = "main"
+  helm_chart_path      = "charts/django-app"
+  helm_release_name    = "django"
+}

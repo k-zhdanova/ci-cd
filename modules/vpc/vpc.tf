@@ -27,8 +27,8 @@ resource "aws_subnet" "private" {
   tags = { Name = "${var.vpc_name}-private-${each.value.az}", Tier = "private" }
 }
 
-/* Один NAT для економії */
 resource "aws_eip" "nat" { domain = "vpc" }
+
 resource "aws_nat_gateway" "nat" {
   allocation_id = aws_eip.nat.id
   subnet_id     = values(aws_subnet.public)[0].id

@@ -1,5 +1,5 @@
 image:
-  repository: "<ACCOUNT_ID>.dkr.ecr.us-west-2.amazonaws.com/lesson-7-ecr"
+  repository: "<ACCOUNT_ID>.dkr.ecr.us-west-2.amazonaws.com/lesson-8-9-ecr"
   tag: "latest"
   pullPolicy: IfNotPresent
 
@@ -7,6 +7,8 @@ service:
   type: LoadBalancer
   port: 80
   targetPort: 8000
+
+replicaCount: 2
 
 resources:
   requests:
@@ -16,7 +18,11 @@ resources:
     cpu: "500m"
     memory: "512Mi"
 
-replicaCount: 2  # HPA мінімум 2
+hpa:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
 
 env:
   # Postgres
@@ -30,17 +36,3 @@ env:
   DJANGO_DEBUG: "1"
   DJANGO_ALLOWED_HOSTS: "localhost,127.0.0.1"
 
-
-hpa:
-  enabled: true
-  minReplicas: 2
-  maxReplicas: 6
-  targetCPUUtilizationPercentage: 70
-
-ingress:
-  enabled: false
-  className: nginx
-  host: yourdomain.com
-  path: /
-  pathType: Prefix
-  tls: false 

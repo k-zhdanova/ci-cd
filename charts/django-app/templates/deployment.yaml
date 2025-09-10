@@ -34,14 +34,10 @@ spec:
               cpu: {{ .Values.resources.limits.cpu | quote }}
               memory: {{ .Values.resources.limits.memory | quote }}
           readinessProbe:
-            httpGet:
-              path: /
-              port: http
+            httpGet: { path: "/", port: http }
             initialDelaySeconds: 10
             periodSeconds: 10
           livenessProbe:
-            httpGet:
-              path: /
-              port: http
+            httpGet: { path: "/", port: http }
             initialDelaySeconds: 30
             periodSeconds: 20
