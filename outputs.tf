@@ -10,3 +10,6 @@ output "jenkins_url"          { value = module.jenkins.url }
 output "jenkins_admin_pass"   { value = module.jenkins.admin_password  sensitive = true }
 output "argocd_url"           { value = module.argocd.url }
 output "argocd_admin_pass"    { value = module.argocd.admin_password   sensitive = true }
+output "db_endpoint" { value = module.rds.endpoint }
+output "db_port"     { value = module.rds.port }
+output "db_engine"   { value = module.rds.engine }

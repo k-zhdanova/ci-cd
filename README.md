@@ -1,120 +1,88 @@
-## Jenkins + Terraform + ECR + Helm + Argo CD (Lesson 8–9)
+# Універсальний Terraform-модуль для БД: RDS (PostgreSQL/MySQL) або Aurora
 
-Мета: повний GitOps-конвеєр для Django: збірка Docker-образу → пуш в ECR → оновлення тега в Helm-чарті → Argo CD автоматично синхронізує деплой у EKS.
+Модуль `modules/rds` створює **або** звичайну RDS-інстанцію (PostgreSQL/MySQL), **або** кластер **Aurora** — залежно від прапора `use_aurora`.
+Він автоматично піднімає:
+- **DB Subnet Group** (з переданих приватних сабнетів),
+- **Security Group** (ingress під вказаний порт, egress 0.0.0.0/0),
+- **Parameter Group** під обраний тип БД з переданими параметрами.
 
-Передумови
+> Працює для `engine_family = postgres | mysql`. Параметри та версії задаються змінними.
 
- - Terraform ≥ 1.5, Helm, kubectl, AWS CLI, Docker.
+---
 
- - Доступ до AWS з правами на S3/DynamoDB/ECR/EKS.
+## Приклад використання
 
- - Два репозиторії:
+```hcl
+module "rds" {
+  source      = "./modules/rds"
 
-     - app-repo (код Django, Dockerfile, Jenkinsfile).
+  # Базові імена та мережа
+  name_prefix = "lesson-db"
+  vpc_id      = var.vpc_id
+  subnet_ids  = var.subnet_ids   # зазвичай приватні сабнети
 
-     - helm-repo (чарт charts/django-app, де змінюється values.yaml).
+  # Оберіть тип: Aurora чи звичайна RDS
+  use_aurora    = true           # false → aws_db_instance
+  engine_family = "postgres"     # або "mysql"
 
-## Швидкий старт
+  # Версії рушіїв
+  # RDS: postgres|mysql
+  rds_engine         = "postgres"
+  rds_engine_version = "16.3"
 
-Каталог проєкту: Project/
+  # Aurora: aurora-postgresql|aurora-mysql
+  aurora_engine         = "aurora-postgresql"
+  aurora_engine_version = "16.1"
 
-1) Bootstrap бекенду Terraform (S3 + DynamoDB)
+  # Розмір інстансу (і для RDS, і для Aurora writer)
+  instance_class = "db.t3.medium"
 
-```bash
-cd Project
-terraform init
-terraform apply -target=module.s3_backend -auto-approve
-# розкоментуйте backend.tf і підставте свій bucket/key/region/table
-terraform init -migrate-state
+  # Лише для звичайної RDS
+  allocated_storage = 20
+  storage_type      = "gp3"
+  multi_az          = false
+
+  # Доступ
+  allowed_cidr_blocks = ["10.0.0.0/16"]  # у проді обмежуйте за SG!
+  port                = 5432             # 5432 для postgres, 3306 для mysql
+  publicly_accessible = false
+
+  # Креденшели (для демо; у продакшні — Secrets Manager/SSM)
+  master_username = "appuser"
+  master_password = "ChangeMePlease123!"
+
+  # Ім'я БД
+  db_name = "appdb"
+
+  # Параметри parameter group (ключ→значення)
+  parameters = {
+    max_connections = "200"
+    log_statement   = "none"  # none|mod|all (postgres)
+    work_mem        = "4MB"
+  }
+
+  # Політики видалення/бекапів
+  backup_retention_days = 7
+  deletion_protection   = false
+}
+
 ```
 
-2) Розгорнути інфраструктуру (VPC, ECR, EKS, Jenkins, Argo CD)
-```bash
-terraform apply -auto-approve
-```
-Очікувані outputs:
 
- - ecr_repository_url — URI ECR (наприклад, 123456789012.dkr.ecr.us-west-2.amazonaws.com/lesson-8-9-ecr).
+Як змінити тип БД та конфігурацію
 
- - eks_cluster_name, eks_cluster_endpoint — дані кластера.
+use_aurora = true|false — перемикає Aurora/звичайну RDS.
 
- - jenkins_url, jenkins_admin_pass — доступ до Jenkins.
+engine_family = "postgres"|"mysql" — підбирає порт за замовчуванням (5432/3306) та сімейство параметрів.
 
- - argocd_url, argocd_admin_pass — доступ до Argo CD.
+Aurora: aurora_engine = "aurora-postgresql"|"aurora-mysql", aurora_engine_version.
 
-3) kubectl доступ та метрики HPA
-```bash
-aws eks update-kubeconfig --region us-west-2 --name $(terraform output -raw eks_cluster_name)
-kubectl get nodes
-# metrics-server (для HPA)
-helm repo add metrics-server https://kubernetes-sigs.github.io/metrics-server/
-helm repo update
-helm upgrade --install metrics-server metrics-server/metrics-server \
-  --namespace kube-system \
-  --set args="{--kubelet-insecure-tls}"
-```
+RDS: rds_engine = "postgres"|"mysql", rds_engine_version.
 
-4) Пуш Docker-образу Django в ECR (разово для перевірки)
+instance_class — тип інстансу (наприклад, db.t3.medium).
 
-```bash
-ECR=$(terraform output -raw ecr_repository_url)
-aws ecr get-login-password --region us-west-2 | \
-  docker login --username AWS --password-stdin ${ECR%/*}
-# у каталозі з Dockerfile вашого Django-проєкту
-docker build -t django-app:latest .
-docker tag django-app:latest $ECR:latest
-docker push $ECR:latest
-```
+allocated_storage, storage_type, multi_az — лише для звичайної RDS.
 
-5) Jenkins pipeline (Kaniko → ECR → оновлення Helm)
+parameters — довільна мапа ключ→значення, застосовується у параметр-групі.
 
- - Відкрийте Jenkins за jenkins_url, увійдіть адміном (пароль з output).
-
-- Додайте credentials:
-
-    - SSH key helm-repo-ssh для доступу до helm-repo.
-
-    - (Якщо не IRSA) K8s Secret aws-creds із ключами AWS у namespace Jenkins.
-
-- Розмістіть Jenkinsfile у app-repo (приклад є в цьому проєкті).
-
-- Запустіть job django-build-and-deploy або створіть Pipeline/Multi-branch на ваш Jenkinsfile.
-
-Очікуваний результат:
-
-- Kaniko збирає образ і пушить в ${ECR}:${short_commit}.
-
-- Скрипт оновлює charts/django-app/values.yaml у helm-repo (image.repository, image.tag).
-
-- Коміт пушиться в main helm-repo.
-
-6) Argo CD — автосинхронізація
-
-- Відкрийте Argo CD за argocd_url (пароль з output; або з argocd-initial-admin-secret).
-
-- Має з’явитися django-app у статусі Synced/Healthy.
-
-- Отримайте публічну адресу сервісу:
-```bash
-kubectl get svc django -w
-```
-
-Змінні та налаштування
-
-- Регіон/мережа/імена можна задати у variables.tf або через -var.
-
-- SSH/HTTPS URL helm-repo встановіть у модулі argocd (main.tf, змінні helm_repo_url, helm_repo_branch).
-
-- Значення env для Django — у charts/django-app/values.yaml → секція env:; ConfigMap підключено через envFrom.
-
-- HPA: min=2, max=6, targetCPU=70% (налаштовується у values.yaml).
-
-Завершення (щоб не нараховувалися кошти)
-```bash
-# (опційно) відв’язати застосунок в ArgoCD
-kubectl -n argocd delete application django-app || true
-
-
-# знищити інфраструктуру
-terraform destroy
-```
+allowed_cidr_blocks і port — керують мережею доступу (SG ingress).

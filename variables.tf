@@ -39,3 +39,5 @@ variable "argocd_chart_ver"  { type = string default = "6.7.8" } # прикла�
 
 # Kubeconfig шлях (створюється після EKS)
 variable "kubeconfig_path" { type = string default = "~/.kube/config" }
+
+variable "db_name" { type = string, default = "appdb" }

@@ -61,3 +61,48 @@ module "argocd" {
   helm_chart_path      = "charts/django-app"
   helm_release_name    = "django"
 }
+
+module "rds" {
+  source = "./modules/rds"
+
+  name_prefix = "lesson-db"
+  vpc_id      = var.vpc_id
+  subnet_ids  = var.subnet_ids
+
+  # перемикач Aurora / звичайна RDS
+  use_aurora       = true               # =false → буде aws_db_instance
+  engine_family    = "postgres"        # "postgres" або "mysql"
+
+  # версії/движки
+  # для RDS: postgres→"postgres", mysql→"mysql"
+  rds_engine          = "postgres"
+  rds_engine_version  = "16.3"
+
+  # для Aurora: postgres→"aurora-postgresql", mysql→"aurora-mysql"
+  aurora_engine         = "aurora-postgresql"
+  aurora_engine_version = "16.1"
+
+  # класи машин
+  instance_class = "db.t3.medium"
+
+  # звичайна RDS
+  allocated_storage = 20
+  storage_type      = "gp3"
+  multi_az          = false
+
+  # мережа/доступ
+  allowed_cidr_blocks = ["0.0.0.0/0"]  
+  port                = 5432             # 5432 для postgres, 3306 для mysql
+
+  # креденшели
+  master_username = "appuser"
+  master_password = "ChangeMePlease123!"  
+
+  # параметри БД 
+  db_name         = var.db_name
+  parameters = {
+    max_connections = "200"
+    log_statement   = "none"    # none/mod/all
+    work_mem        = "4MB"
+  }
+}
