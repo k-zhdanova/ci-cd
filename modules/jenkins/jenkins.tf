@@ -1,6 +1,4 @@
-resource "kubernetes_namespace" "ns" {
-  metadata { name = var.namespace }
-}
+resource "kubernetes_namespace" "ns" { metadata { name = var.namespace } }
 
 resource "helm_release" "jenkins" {
   name       = var.release_name
@@ -8,9 +6,7 @@ resource "helm_release" "jenkins" {
   chart      = var.chart
   version    = var.chart_version
   namespace  = kubernetes_namespace.ns.metadata[0].name
-
-  values = [file("${path.module}/values.yaml")]
-
+  values     = [file("${path.module}/values.yaml")]
   depends_on = [kubernetes_namespace.ns]
 }
 

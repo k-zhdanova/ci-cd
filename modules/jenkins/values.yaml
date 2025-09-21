@@ -5,9 +5,7 @@ controller:
     - git:5.2.2
     - configuration-as-code:1834.vb_71b_1d523b_1b_
     - credentials:1337.v60b_d7b_c7b_c9f
-    - workflow-job:1400.v7fd111b_ec82f
     - matrix-auth:3.2.2
-
   JCasC:
     defaultConfig: true
     configScripts:
@@ -35,31 +33,21 @@ controller:
                       - emptyDirVolume:
                           memory: false
                         mountPath: "/kaniko/.cache"
-
   admin:
     createSecret: true
-
   resources:
-    requests:
-      cpu: "200m"
-      memory: "512Mi"
-    limits:
-      cpu: "1000m"
-      memory: "1Gi"
+    requests: { cpu: "200m", memory: "512Mi" }
+    limits:   { cpu: "1000m", memory: "1Gi" }
 
 agent:
-  enabled: false  # використовуємо k8s cloud із JCasC
+  enabled: false
 
-rbac:
-  create: true
-
-serviceAccount:
-  create: true
-  name: jenkins
+rbac: { create: true }
+serviceAccount: { create: true, name: jenkins }
 
 persistence:
   enabled: true
-  storageClass: "gp2"   # або відповідний у твоєму кластері
+  storageClass: "gp2"
   size: 8Gi
 
 service:

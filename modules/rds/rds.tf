@@ -1,8 +1,7 @@
-# Parameter group для RDS
 resource "aws_db_parameter_group" "this" {
-  count      = var.use_aurora ? 0 : 1
-  name       = "${local.name_base}-pg"
-  family     = var.rds_engine == "mysql" ? "mysql8.0" : "postgres16"
+  count       = var.use_aurora ? 0 : 1
+  name        = "${local.name_base}-pg"
+  family      = var.rds_engine == "mysql" ? "mysql8.0" : "postgres16"
   description = "RDS parameter group"
 
   dynamic "parameter" {
@@ -27,7 +26,6 @@ resource "aws_db_instance" "this" {
 
   allocated_storage        = var.allocated_storage
   storage_type             = var.storage_type
-
   multi_az                 = var.multi_az
   publicly_accessible      = var.publicly_accessible
 
